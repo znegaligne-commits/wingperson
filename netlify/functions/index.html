@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wingperson</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 32px auto; padding: 16px; background: #faf7f5; color: #222; }
+    .card { background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 6px 24px rgba(0,0,0,.06); }
+    .badge { display: inline-block; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #f4ecee; color: #6b2737; font-weight: 600; }
+    textarea, input[type="text"] { width: 100%; box-sizing: border-box; border: 1px solid #ddd; border-radius: 10px; padding: 10px; margin-top: 8px; }
+    button { width: 100%; margin-top: 12px; padding: 12px; border: 0; border-radius: 10px; background: #6b2737; color: #fff; font-weight: 600; cursor: pointer; }
+    .reply { margin-top: 16px; padding: 14px; border-radius: 12px; background: #f4ecee; font-size: 1.05rem; }
+    .paywall { margin-top: 16px; padding: 14px; border-radius: 12px; border: 1px solid #e5c9d0; background: #fff8f9; display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span id="statusBadge" class="badge">3 free replies left</span>
+    <h2>Quick Romantic Reply</h2>
+    <textarea id="msg" rows="4" placeholder="Paste their message or context..."></textarea>
+    <input id="img" type="file" accept="image/*" style="margin-top:10px;" />
+    <button onclick="sendReply()">Get Reply</button>
+    <div id="out" class="reply" style="display:none;"></div>
+
+    <div id="paywall" class="paywall">
+      <strong>Premium Required</strong>
+      <p style="margin:6px 0;font-size:14px;">የነፃ ሙከራህ አልቋል። ለመቀጠል የ Premium ኮድ አስገባ ወይም ክፍያ አረጋግጥ።</p>
+      <input id="unlockCode" type="text" placeholder="Enter VIP / Premium code" />
+      <button onclick="unlockPremium()">Unlock Premium</button>
+    </div>
+  </div>
+
+  <script>
+    const FREE_LIMIT = 3;
+    const OWNER_CODE = "YAKOB-FREE";
+    const VIP_CODES = ["VIP2026", "LOVE100"];
+
+    const params = new URLSearchParams(location.search);
+    if (params.get("vip") === OWNER_CODE) {
+      localStorage.setItem("wp_vip", "owner");
+    }
+
+    function isVip() {
+      const v = localStorage.getItem("wp_vip");
+      return v === "owner" || v === "paid";
+    }
+
+    function getUsed() {
+      return Number(localStorage.getItem("wp_used") || "0");
+    }
+
+    function updateBadge() {
+      const el = document.getElementById("statusBadge");
+      if (localStorage.getItem("wp_vip") === "owner") {
+        el.textContent = "Owner • Unlimited Free";
+      } else if (localStorage.getItem("wp_vip") === "paid") {
+        el.textContent = "Premium Active";
+      } else {
+        const left = Math.max(0, FREE_LIMIT - getUsed());
+        el.textContent = `${left} free replies left`;
+      }
+    }
+
+    function unlockPremium() {
+      const code = document.getElementById("unlockCode").value.trim().toUpperCase();
+      if (code === OWNER_CODE) {
+        localStorage.setItem("wp_vip", "owner");
+      } else if (VIP_CODES.includes(code)) {
+        localStorage.setItem("wp_vip", "paid");
+      } else {
+        return alert("Invalid code.");
+      }
+      document.getElementById("paywall").style.display = "none";
+      updateBadge();
+    }
+
+    function toBase64(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result.split(",")[1]);
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+    }
+
+    async function sendReply() {
+      if (!isVip() && getUsed() >= FREE_LIMIT) {
+        document.getElementById("paywall").style.display = "block";
+        return;
+      }
+
+      const message = document.getElementById("msg").value.trim();
+      const file = document.getElementById("img").files[0];
+      const out = document.getElementById("out");
+      out.style.display = "block";
+      out.textContent = "Thinking...";
+
+      const payload = { message, isOwner: localStorage.getItem("wp_vip") === "owner" };
+      if (file) {
+        payload.imageBase64 = await toBase64(file);
+        payload.mimeType = file.type;
+      }
+
+      const res = await fetch("/.netlify/functions/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      out.textContent = data.reply || data.error || "Error";
+
+      if (!isVip() && res.ok) {
+        localStorage.setItem("wp_used", String(getUsed() + 1));
+        updateBadge();
+        if (getUsed() >= FREE_LIMIT) {
+          document.getElementById("paywall").style.display = "block";
+        }
+      }
+    }
+
+    updateBadge();
+  </script>
+</body>
+</html>
